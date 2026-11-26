@@ -33,6 +33,9 @@ namespace FunnyCoins
         private static readonly Tag CooldownTag = new Tag("funnycoins_cooldown");
         private static readonly Tag EffectTag = new Tag("funnycoins_effect");
         
+        private readonly Dictionary<ushort, SpecialCoinData> _specialCoins =
+            new Dictionary<ushort, SpecialCoinData>();
+        
         private static readonly Tag CustomItemsTag = new Tag("customitems_hint");
     
         public override void Enable()
@@ -66,6 +69,7 @@ namespace FunnyCoins
             ServerEvents.RoundRestarted -= OnRoundRestarted;
             
             _cooldowns.Clear();
+            _specialCoins.Clear();
             
             foreach (var player in Player.List)
             {
@@ -89,7 +93,7 @@ namespace FunnyCoins
                 if (remaining > 0f)
                 {
                     ev.IsAllowed = false;
-                    
+
                     string text = string.Format(Config.CustomText.CooldownText, $"{remaining:F1}");
 
                     var display = RueDisplay.Get(player);
@@ -111,26 +115,74 @@ namespace FunnyCoins
                 _cooldowns.Remove(player.UserId);
             }
 
-            double roll = Rng.NextDouble();
-            bool good = roll < Config.GoodEffectChance;
-
             Item coin = player.CurrentItem;
+
             if (coin == null)
                 return;
 
             ushort serial = coin.Serial;
 
-            var pool = good
-                ? EffectRegistry.GoodEffects
-                : EffectRegistry.BadEffects;
+            ICoinEffect effect = null;
+            SpecialCoinData specialCoin = null;
 
-            var effect = EffectRegistry.PickRandom(pool);
+            bool isSpecial = _specialCoins.TryGetValue(serial, out specialCoin);
+
+            string resultLabel;
+
+            if (isSpecial)
+            {
+                switch (specialCoin.Kind)
+                {
+                    case SpecialCoinKind.Effect:
+                        effect = EffectRegistry.GetEffectById(specialCoin.EffectId);
+                        resultLabel = $"SPECIAL ({specialCoin.EffectId})";
+                        break;
+
+                    case SpecialCoinKind.GoodOnly:
+                        effect = EffectRegistry.PickRandom(EffectRegistry.GoodEffects);
+                        resultLabel = "GOOD ONLY";
+                        break;
+
+                    case SpecialCoinKind.BadOnly:
+                        effect = EffectRegistry.PickRandom(EffectRegistry.BadEffects);
+                        resultLabel = "BAD ONLY";
+                        break;
+
+                    default:
+                        resultLabel = "UNKNOWN";
+                        break;
+                }
+            }
+            else
+            {
+                bool good = Rng.NextDouble() < Config.GoodEffectChance;
+
+                var pool = good
+                    ? EffectRegistry.GoodEffects
+                    : EffectRegistry.BadEffects;
+
+                effect = EffectRegistry.PickRandom(pool);
+
+                resultLabel = good ? "GOOD" : "BAD";
+            }
+
+            if (effect == null)
+            {
+                ev.IsAllowed = false;
+
+                LogDebug($"{player.Nickname} tried flipping a coin, but no effect was available.");
+                return;
+            }
+
+            if (isSpecial)
+                _specialCoins.Remove(serial);
 
             effect.Execute(player);
-            if (!effect.HandlesOwnMessage)
-                Instance.ShowEffectMessage(player, effect);
 
-            LogDebug($"{player.Nickname} flipped a coin. Roll: {(good ? "GOOD" : "BAD")}");
+            if (!effect.HandlesOwnMessage)
+                ShowEffectMessage(player, effect);
+
+            LogDebug($"{player.Nickname} flipped a coin. Result: {resultLabel}");
 
             Timing.CallDelayed(2f, () =>
             {
@@ -142,6 +194,8 @@ namespace FunnyCoins
                 {
                     pickup.Destroy();
                 }
+
+                _specialCoins.Remove(serial);
             });
         }
 
@@ -160,6 +214,7 @@ namespace FunnyCoins
         private void OnRoundRestarted()
         {
             _cooldowns.Clear();
+            _specialCoins.Clear();
             
             foreach (var player in Player.List)
             {
@@ -211,6 +266,64 @@ namespace FunnyCoins
                 new BasicElement(250, $"<align=left>{text}</align>"),
                 duration
             );
+        }
+        
+        internal bool TryGiveEffectCoin(Player target, string effectId, out string error)
+        {
+            if (EffectRegistry.GetEffectById(effectId) == null)
+            {
+                error = $"Effect '{effectId}' does not exist.";
+                return false;
+            }
+
+            return TryGiveSpecialCoin(
+                target,
+                new SpecialCoinData(SpecialCoinKind.Effect, effectId),
+                out error
+            );
+        }
+
+        internal bool TryGiveGoodOnlyCoin(Player target, out string error)
+        {
+            return TryGiveSpecialCoin(
+                target,
+                new SpecialCoinData(SpecialCoinKind.GoodOnly),
+                out error
+            );
+        }
+
+        internal bool TryGiveBadOnlyCoin(Player target, out string error)
+        {
+            return TryGiveSpecialCoin(
+                target,
+                new SpecialCoinData(SpecialCoinKind.BadOnly),
+                out error
+            );
+        }
+
+        private bool TryGiveSpecialCoin(
+            Player target,
+            SpecialCoinData specialCoin,
+            out string error)
+        {
+            if (target == null || !target.IsAlive)
+            {
+                error = "The target player must be alive.";
+                return false;
+            }
+
+            Item coin = target.AddItem(ItemType.Coin);
+
+            if (coin == null)
+            {
+                error = $"Could not give a coin to {target.Nickname}. Their inventory might be full.";
+                return false;
+            }
+
+            _specialCoins[coin.Serial] = specialCoin;
+
+            error = null;
+            return true;
         }
     }
 }

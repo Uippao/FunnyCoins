@@ -89,6 +89,7 @@
         <Compile Include="Effects\BadEffects.cs" />
         <Compile Include="Effects\GoodEffects.cs" />
         <Compile Include="Plugin.cs" />
+        <Compile Include="SpecialCoinData.cs" />
         <Compile Include="Utils.cs" />
     </ItemGroup>
     <ItemGroup>

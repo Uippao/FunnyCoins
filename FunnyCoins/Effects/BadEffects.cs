@@ -350,6 +350,13 @@ namespace FunnyCoins.Effects
 
         public override void Execute(Player player)
         {
+            var saved = player.ActiveEffects
+                .Select(e => (e, e.Intensity, e.Duration))
+                .ToList();
+            
+            float currentHealth = player.Health;
+            float maxHealth = player.MaxHealth;
+            
             if (Utils.OppositeRoles.TryGetValue(player.Role, out var opposite))
             {
                 player.SetRole(opposite, flags: RoleSpawnFlags.None);
@@ -361,6 +368,12 @@ namespace FunnyCoins.Effects
                 player.MaxHealth = 10f;
                 player.MaxHumeShield = 20f;
             }
+            
+            player.DisableEffect<SpawnProtected>();
+            foreach (var (effect, intensity, duration) in saved)
+                player.EnableEffect(effect, intensity, duration);
+            player.MaxHealth = maxHealth;
+            player.Health = currentHealth;
         }
     }
 
@@ -375,6 +388,7 @@ namespace FunnyCoins.Effects
         public override void Execute(Player player)
         {
             player.SetRole(RoleTypeId.Scp0492);
+            player.DisableEffect<SpawnProtected>();
         }
     }
     
@@ -413,6 +427,11 @@ namespace FunnyCoins.Effects
                 .First();
 
             player.Position = nearestScp.Position;
+            
+            if (player.Room is PocketDimension)
+            {
+                player.EnableEffect<PocketCorroding>();
+            }
 
             FunnyCoins.Instance.ShowEffectMessage(player, this, "teleported");
         }
@@ -452,7 +471,7 @@ namespace FunnyCoins.Effects
         public void Execute(Player player)
         {
             var targets = Player.List
-                .Where(p => p != player && p.IsAlive)
+                .Where(p => p != player && p.IsAlive && p.Role != RoleTypeId.Scp079)
                 .ToList();
 
             if (targets.Count == 0)
@@ -469,6 +488,16 @@ namespace FunnyCoins.Effects
             player.Position = pos2;
             target.Position = pos1;
 
+            if (player.Room is PocketDimension)
+            {
+                player.EnableEffect<PocketCorroding>();
+            }
+            
+            if (target.Room is PocketDimension)
+            {
+                target.EnableEffect<PocketCorroding>();
+            }
+            
             FunnyCoins.Instance.ShowEffectMessage(player, this, "swapped");
             FunnyCoins.Instance.ShowEffectMessage(target, this, "swapped");
         }
@@ -633,26 +662,6 @@ namespace FunnyCoins.Effects
         public override void Execute(Player player)
         {
             player.EnableEffect<Slowness>(15);
-        }
-    }
-    
-    public class DrunkEffect : SimpleCoinEffect
-    {
-        public override string Id => "Drunk";
-        public override bool IsGood => false;
-        public override int DefaultWeight => 10;
-
-        public override string DefaultMessage => "You might've had one too many drinks last night.";
-        public override float DefaultMessageDuration => 5;
-
-        public override void Execute(Player player)
-        {
-            player.Scale = new Vector3(1f, 1f, -1f);
-            
-            Timing.CallDelayed(30f, () =>
-            {
-                player.Scale = new Vector3(1f, 1f, 1f);
-            });
         }
     }
 }

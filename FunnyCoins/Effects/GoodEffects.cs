@@ -648,6 +648,11 @@ namespace FunnyCoins.Effects
                 return;
 
             player.Position = target.Position;
+            
+            if (player.Room is PocketDimension)
+            {
+                player.EnableEffect<PocketCorroding>();
+            }
         }
 
         private static bool IsChaos(RoleTypeId role)
